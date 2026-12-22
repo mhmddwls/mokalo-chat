@@ -1,0 +1,12 @@
+
+{
+  "name": "Mokalo - محادثتي",
+  "short_name": "Mokalo",
+  "description": "تطبيق Mokalo للمحادثات والتواصل",
+  "start_url": "/mokalo-chat/",
+  "scope": "/mokalo-chat/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#128C7E"
+}
