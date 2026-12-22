@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#075e54">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
 <title>Mokalo | محادثتي</title>
 <style>
 :root{--green:#075e54;--accent:#00a884;--bg:#efeae2;--panel:#fff;--text:#111b21;--muted:#667781;--line:#e6e9ec;--mine:#d9fdd3;--other:#fff;--danger:#c62828}
@@ -98,45 +104,284 @@ import {initializeApp} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,updateProfile as updateAuthProfile} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import {getDatabase,ref,push,onChildAdded,onValue,serverTimestamp,get,set,update,remove,query,orderByChild,equalTo,limitToLast} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js';
 import {getStorage,ref as storageRef,uploadBytes,getDownloadURL} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-storage.js';
-const firebaseConfig={apiKey:'AIzaSyBORbkJpC8GrZyFNZpwj6wVDKQZHMWWfmo',authDomain:'mokalo-8c35b.firebaseapp.com',databaseURL:'https://mokalo-8c35b-default-rtdb.firebaseio.com',projectId:'mokalo-8c35b',storageBucket:'mokalo-8c35b.firebasestorage.app',messagingSenderId:'580210971653',appId:'1:580210971653:web:9da01544ee3299cd00f86c'};
+
+const firebaseConfig={
+ apiKey:'AIzaSyBORbkJpC8GrZyFNZpwj6wVDKQZHMWWfmo',
+ authDomain:'mokalo-8c35b.firebaseapp.com',
+ databaseURL:'https://mokalo-8c35b-default-rtdb.firebaseio.com',
+ projectId:'mokalo-8c35b',
+ storageBucket:'mokalo-8c35b.firebasestorage.app',
+ messagingSenderId:'580210971653',
+ appId:'1:580210971653:web:9da01544ee3299cd00f86c'
+};
+
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getDatabase(app),storage=getStorage(app),$=id=>document.getElementById(id);
-const ADMIN_UID='q4bPZtbbasWRlYEcjkJyHZMXl0x2',ADMIN_PASSWORD='1qw21qw2';
+const ADMIN_UID='q4bPZtbbasWRlYEcjkJyHZMXl0x2';
 let user=null,profile={},activeRoom='',activeType='room',activePeer='',stopMessages=null,authMode='login',roomUnsub=null,allUsers={};
+
 const say=(id,t,cls='hint')=>{$(id).className=cls;$(id).textContent=t};
 const clean=s=>String(s||'').trim().replace(/[\.\#$\[\]\/]/g,'').slice(0,60);
 const roomFor=(a,b)=>'dm_'+[a,b].sort().join('_');
+
 function modal(title,html){$('modalTitle').textContent=title;$('modalBody').innerHTML=html;$('modal').classList.remove('hidden')}
 function closeModal(){$('modal').classList.add('hidden')}
-function showChatHome(){ $('authPanel').classList.add('hidden');$('side').classList.remove('hidden');$('composer').classList.remove('hidden');$('logoutBtn').classList.remove('hidden');$('adminBtn').classList.toggle('hidden',user?.uid!==ADMIN_UID);$('storyStrip').classList.remove('hidden');$('mainArea').classList.remove('chatOpen'); }
-function setAuthMode(m){authMode=m;$('loginTab').classList.toggle('alt',m!=='login');$('registerTab').classList.toggle('alt',m!=='register');$('authSubmit').textContent=m==='login'?'دخول':'إنشاء حساب'}
-async function authSubmit(){let email=$('email').value.trim(),password=$('password').value;if(!email||password.length<6){say('authMessage','أدخل بريداً صحيحاً وكلمة مرور من 6 أحرف على الأقل.','error');return}try{if(authMode==='register')await createUserWithEmailAndPassword(auth,email,password);else await signInWithEmailAndPassword(auth,email,password);say('authMessage','تم بنجاح.','ok')}catch(e){say('authMessage','تعذر الدخول: '+e.message,'error')}}
-async function loadProfile(){let s=await get(ref(db,'users/'+user.uid));profile=s.exists()?s.val():{};$('displayName').value=profile.displayName||user.displayName||'';$('phone').value=profile.phone||'';$('bio').value=profile.bio||'';$('avatarPreview').src=profile.photoURL||''}
-async function saveProfile(){try{let displayName=$('displayName').value.trim(),phone=$('phone').value.trim(),bio=$('bio').value.trim();if(!displayName)throw Error('اكتب اسمك');let photoURL=profile.photoURL||'';let f=$('profileFile').files[0];if(f){if(f.size>8*1024*1024)throw Error('الصورة أكبر من 8 ميجابايت');let r=storageRef(storage,'profilePhotos/'+user.uid+'/'+Date.now()+'_'+f.name);await uploadBytes(r,f);photoURL=await getDownloadURL(r)}await updateAuthProfile(user,{displayName,photoURL:photoURL||null});let data={uid:user.uid,email:user.email||'',displayName,phone,bio,photoURL,updatedAt:serverTimestamp(),createdAt:profile.createdAt||Date.now()};await update(ref(db,'users/'+user.uid),data);profile={...profile,...data};$('avatarPreview').src=photoURL;say('profileMessage','تم حفظ الملف الشخصي.','ok');renderContacts()}catch(e){say('profileMessage','خطأ: '+e.message,'error')}}
-function openProfile(){loadProfile();$('profilePanel').classList.remove('hidden');$('authPanel').classList.add('hidden');$('side').classList.add('hidden');$('composer').classList.add('hidden')}
-function renderContacts(filter=''){let box=$('contactList');box.replaceChildren();let items=Object.entries(allUsers).filter(([id,p])=>id!==user?.uid&&((p.displayName||'').toLowerCase().includes(filter.toLowerCase())||(p.phone||'').includes(filter)));if(!items.length){box.textContent='لا توجد جهات اتصال بعد. أضف شخصاً برقم هاتفه.';return}for(let [id,p] of items){let el=document.createElement('div');el.className='contact';let img=document.createElement('img');img.className='avatar';img.src=p.photoURL||'';let info=document.createElement('div');info.className='contactInfo';let b=document.createElement('b');b.textContent=p.displayName||'مستخدم';let sm=document.createElement('small');sm.textContent=p.phone||p.bio||'اضغط لبدء محادثة';info.append(b,sm);el.append(img,info);el.onclick=()=>openDM(id,p);box.append(el)}}
-async function refreshUsers(){let s=await get(ref(db,'users'));allUsers=s.val()||{};renderContacts($('sideSearch').value)}
-async function addContact(){let phone=$('newPhone').value.trim();if(!phone){$('notice').textContent='اكتب رقم الهاتف.';return}try{let s=await get(query(ref(db,'users'),orderByChild('phone'),equalTo(phone)));if(!s.exists()){say('notice','لم نعثر على حساب بهذا الرقم. يجب أن يسجل الشخص رقمه في ملفه الشخصي.','error');return}let [id,p]=Object.entries(s.val())[0];await set(ref(db,'users/'+user.uid+'/contacts/'+id),true);await refreshUsers();$('newPhone').value='';say('notice','تم العثور على '+(p.displayName||'المستخدم')+'. اضغط اسمه لبدء المحادثة.')}catch(e){say('notice','تعذر البحث: '+e.message,'error')}}
+function showChatHome(){
+ $('authPanel').classList.add('hidden');
+ $('side').classList.remove('hidden');
+ $('composer').classList.remove('hidden');
+ $('logoutBtn').classList.remove('hidden');
+ $('adminBtn').classList.toggle('hidden',user?.uid!==ADMIN_UID);
+ $('storyStrip').classList.remove('hidden');
+ $('mainArea').classList.remove('chatOpen');
+}
+function setAuthMode(m){
+ authMode=m;
+ $('loginTab').classList.toggle('alt',m!=='login');
+ $('registerTab').classList.toggle('alt',m!=='register');
+ $('authSubmit').textContent=m==='login'?'دخول':'إنشاء حساب';
+}
+async function authSubmit(){
+ let email=$('email').value.trim(),password=$('password').value;
+ if(!email||password.length<6){say('authMessage','أدخل بريداً صحيحاً وكلمة مرور من 6 أحرف على الأقل.','error');return}
+ try{
+  if(authMode==='register')await createUserWithEmailAndPassword(auth,email,password);
+  else await signInWithEmailAndPassword(auth,email,password);
+  say('authMessage','تم بنجاح.','ok');
+ }catch(e){say('authMessage','تعذر الدخول: '+e.message,'error')}
+}
+async function loadProfile(){
+ let s=await get(ref(db,'users/'+user.uid));
+ profile=s.exists()?s.val():{};
+ $('displayName').value=profile.displayName||user.displayName||'';
+ $('phone').value=profile.phone||'';
+ $('bio').value=profile.bio||'';
+ $('avatarPreview').src=profile.photoURL||'';
+}
+async function saveProfile(){
+ try{
+  let displayName=$('displayName').value.trim(),phone=$('phone').value.trim(),bio=$('bio').value.trim();
+  if(!displayName)throw Error('اكتب اسمك');
+  let photoURL=profile.photoURL||'';
+  let f=$('profileFile').files[0];
+  if(f){
+   if(f.size>8*1024*1024)throw Error('الصورة أكبر من 8 ميجابايت');
+   let r=storageRef(storage,'profilePhotos/'+user.uid+'/'+Date.now()+'_'+f.name);
+   await uploadBytes(r,f);
+   photoURL=await getDownloadURL(r);
+  }
+  await updateAuthProfile(user,{displayName,photoURL:photoURL||null});
+  let data={uid:user.uid,email:user.email||'',displayName,phone,bio,photoURL,updatedAt:serverTimestamp(),createdAt:profile.createdAt||Date.now()};
+  await update(ref(db,'users/'+user.uid),data);
+  profile={...profile,...data};
+  $('avatarPreview').src=photoURL;
+  say('profileMessage','تم حفظ الملف الشخصي.','ok');
+  renderContacts();
+ }catch(e){say('profileMessage','خطأ: '+e.message,'error')}
+}
+function openProfile(){
+ loadProfile();
+ $('profilePanel').classList.remove('hidden');
+ $('authPanel').classList.add('hidden');
+ $('side').classList.add('hidden');
+ $('composer').classList.add('hidden');
+}
+function renderContacts(filter=''){
+ let box=$('contactList');box.replaceChildren();
+ let items=Object.entries(allUsers).filter(([id,p])=>id!==user?.uid&&((p.displayName||'').toLowerCase().includes(filter.toLowerCase())||(p.phone||'').includes(filter)));
+ if(!items.length){box.textContent='لا توجد جهات اتصال بعد. أضف شخصاً برقم هاتفه.';return}
+ for(let [id,p] of items){
+  let el=document.createElement('div');el.className='contact';
+  let img=document.createElement('img');img.className='avatar';img.src=p.photoURL||'';
+  let info=document.createElement('div');info.className='contactInfo';
+  let b=document.createElement('b');b.textContent=p.displayName||'مستخدم';
+  let sm=document.createElement('small');sm.textContent=p.phone||p.bio||'اضغط لبدء محادثة';
+  info.append(b,sm);el.append(img,info);el.onclick=()=>openDM(id,p);box.append(el);
+ }
+}
+async function refreshUsers(){
+ let s=await get(ref(db,'users'));allUsers=s.val()||{};
+ renderContacts($('sideSearch').value);
+}
+async function addContact(){
+ let phone=$('newPhone').value.trim();
+ if(!phone){$('notice').textContent='اكتب رقم الهاتف.';return}
+ try{
+  let s=await get(query(ref(db,'users'),orderByChild('phone'),equalTo(phone)));
+  if(!s.exists()){say('notice','لم نعثر على حساب بهذا الرقم. يجب أن يسجل الشخص رقمه في ملفه الشخصي.','error');return}
+  let [id,p]=Object.entries(s.val())[0];
+  await set(ref(db,'users/'+user.uid+'/contacts/'+id),true);
+  await refreshUsers();$('newPhone').value='';
+  say('notice','تم العثور على '+(p.displayName||'المستخدم')+'. اضغط اسمه لبدء محادثة.');
+ }catch(e){say('notice','تعذر البحث: '+e.message,'error')}
+}
 function stopChat(){if(stopMessages){stopMessages();stopMessages=null}activeRoom=''}
-function addMessage(data,id){let node=document.createElement('div');node.className='msg '+(data.uid===user.uid?'mine':'other');if(data.type==='image'){let im=document.createElement('img');im.src=data.url;im.alt='صورة';im.onclick=()=>window.open(data.url,'_blank');node.append(im)}else if(data.type==='video'){let v=document.createElement('video');v.src=data.url;v.controls=true;node.append(v)}if(data.text){let t=document.createElement('div');t.textContent=data.text;node.append(t)}let meta=document.createElement('div');meta.className='meta';meta.textContent=(data.name||'مستخدم')+' · '+(data.createdAt?new Date(data.createdAt).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}):'الآن');node.append(meta);let tools=document.createElement('div');tools.className='msgTools';if(data.uid===user.uid||user.uid===ADMIN_UID){let del=document.createElement('button');del.textContent='حذف';del.onclick=async()=>{if(confirm('حذف الرسالة؟'))await remove(ref(db,'rooms/'+activeRoom+'/messages/'+id))};tools.append(del)}if(tools.childNodes.length)node.append(tools);$('messages').append(node);$('messages').scrollTop=$('messages').scrollHeight}
-async function openRoom(code,type='room',peer=''){stopChat();activeRoom=clean(code);activeType=type;activePeer=peer;$('messages').replaceChildren();$('chatTitle').textContent=type==='dm'?(allUsers[peer]?.displayName||'محادثة خاصة'):('غرفة '+activeRoom);$('notice').textContent='أنت داخل '+(type==='dm'?'محادثة خاصة':'الغرفة '+activeRoom);$('send').disabled=false;$('mainArea').classList.add('chatOpen');$('backBtn').classList.remove('hidden');let q=query(ref(db,'rooms/'+activeRoom+'/messages'),limitToLast(250));stopMessages=onChildAdded(q,s=>addMessage(s.val()||{},s.key),e=>say('notice','خطأ في تحميل الرسائل: '+e.message,'error'));if(user.uid!==ADMIN_UID){await set(ref(db,'rooms/'+activeRoom+'/members/'+user.uid),true).catch(()=>{})}}
-async function openDM(peer,p){let code=roomFor(user.uid,peer);await set(ref(db,'rooms/'+code+'/members/'+user.uid),true);await set(ref(db,'rooms/'+code+'/members/'+peer),true);await set(ref(db,'rooms/'+code+'/type'),'private');await openRoom(code,'dm',peer)}
-async function createRoom(){let code='CHAT-'+Math.random().toString(36).slice(2,8).toUpperCase();await set(ref(db,'rooms/'+code+'/members/'+user.uid),true);$('roomCode').value=code;await openRoom(code);modal('تم إنشاء الغرفة','<p>كود الغرفة لمشاركته:</p><b>'+code+'</b><button id="copyRoom">نسخ الكود</button>');$('copyRoom').onclick=()=>navigator.clipboard?.writeText(code)}
-async function joinRoom(){let code=clean($('roomCode').value).toUpperCase();if(!code)return say('notice','اكتب كود الغرفة.');await set(ref(db,'rooms/'+code+'/members/'+user.uid),true).catch(()=>{});await openRoom(code)}
-async function sendText(){let text=$('message').value.trim();if(!text||!activeRoom)return;try{await push(ref(db,'rooms/'+activeRoom+'/messages'),{text,uid:user.uid,name:profile.displayName||user.displayName||'مستخدم',createdAt:serverTimestamp(),type:'text'});$('message').value=''}catch(e){say('notice','فشل الإرسال: '+e.message,'error')}}
-async function sendMedia(file,story=false){if(!file)return;if(file.size>25*1024*1024)return say('notice','الحد الأقصى للملف 25 ميجابايت.','error');try{let kind=file.type.startsWith('video/')?'video':'image';if(!['image','video'].includes(kind))throw Error('اختر صورة أو فيديو');let path=(story?'stories/':'chatMedia/'+activeRoom+'/')+user.uid+'/'+Date.now()+'_'+file.name;let r=storageRef(storage,path);say('notice','جارٍ رفع الملف...');await uploadBytes(r,file);let url=await getDownloadURL(r);if(story){await push(ref(db,'stories/'+user.uid),{uid:user.uid,name:profile.displayName||'مستخدم',url,type:kind,createdAt:Date.now(),expiresAt:Date.now()+86400000});say('notice','تم نشر الحالة لمدة 24 ساعة.');await loadStories()}else{await push(ref(db,'rooms/'+activeRoom+'/messages'),{uid:user.uid,name:profile.displayName||'مستخدم',url,type:kind,createdAt:serverTimestamp()});say('notice','تم إرسال الملف.')}}catch(e){say('notice','تعذر رفع الملف: '+e.message+' — تأكد من تفعيل Firebase Storage وقواعده.','error')}}
-async function loadStories(){let box=$('storyStrip');box.replaceChildren();let s=await get(ref(db,'stories'));let stories=s.val()||{};for(let [uid,entries] of Object.entries(stories)){let latest=Object.entries(entries).filter(([k,v])=>v.expiresAt>Date.now()).sort((a,b)=>b[1].createdAt-a[1].createdAt)[0];if(!latest)continue;let v=latest[1],el=document.createElement('div');el.className='story';let im=document.createElement('img');im.src=v.url;let tx=document.createElement('div');tx.textContent=v.name||'حالة';el.append(im,tx);el.onclick=()=>modal('حالة '+(v.name||''),v.type==='video'?'<video controls autoplay src="'+v.url+'" style="width:100%"></video>':'<img src="'+v.url+'" style="width:100%;border-radius:12px">');box.append(el)}let add=document.createElement('button');add.textContent='+ حالتي';add.onclick=()=>$('storyFile').click();box.prepend(add)}
-async function openAdmin(){if(user.uid!==ADMIN_UID)return say('notice','غير مصرح لك.','error');modal('تأكيد كلمة مرور المدير','<p>أدخل كلمة مرور لوحة الإدارة:</p><input id="adminPass" type="password" placeholder="كلمة المرور"><button id="verifyAdmin">دخول الإدارة</button><div id="adminErr" class="hint"></div>');$('verifyAdmin').onclick=()=>{if($('adminPass').value!==ADMIN_PASSWORD){say('adminErr','كلمة المرور غير صحيحة.','error');return}adminDashboard()}}
-async function adminDashboard(){closeModal();modal('لوحة إدارة Mokalo','<div id="adminList">جارٍ تحميل كل الغرف...</div>');try{let s=await get(ref(db,'rooms')),rooms=s.val()||{},box=$('adminList');box.replaceChildren();for(let [rid,rd] of Object.entries(rooms)){let title=document.createElement('h3');title.textContent='الغرفة: '+rid;box.append(title);for(let [mid,m] of Object.entries(rd.messages||{})){let item=document.createElement('div');item.className='item';let txt=document.createElement('span');txt.textContent=(m.name||'مستخدم')+' : '+(m.text||'['+(m.type||'ملف')+']');let del=document.createElement('button');del.className='red';del.textContent='حذف';del.onclick=async()=>{if(confirm('حذف الرسالة نهائياً؟')){await remove(ref(db,'rooms/'+rid+'/messages/'+mid));item.remove()}};item.append(txt,del);box.append(item)}}}catch(e){$('adminList').textContent='تعذر التحميل: '+e.message}}
-async function searchMsgs(){if(!activeRoom)return;let term=prompt('اكتب كلمة البحث داخل المحادثة');if(!term)return;let s=await get(ref(db,'rooms/'+activeRoom+'/messages'));let found=Object.values(s.val()||{}).filter(m=>(m.text||'').includes(term));modal('نتائج البحث',found.length?found.map(m=>'<div class="item">'+String(m.text||'[ملف]').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))+'</div>').join(''):'لا توجد نتائج')}
-onAuthStateChanged(auth,async u=>{user=u;if(!u){$('authPanel').classList.remove('hidden');$('side').classList.add('hidden');$('composer').classList.add('hidden');$('logoutBtn').classList.add('hidden');$('status').textContent='غير مسجل الدخول';return}showChatHome();$('status').textContent='متصل · '+(u.email||'حساب Mokalo');try{await loadProfile();await refreshUsers();await loadStories();$('composer').classList.remove('hidden')}catch(e){say('notice','تعذر تحميل بيانات الحساب: '+e.message,'error')}});
-$('loginTab').onclick=()=>setAuthMode('login');$('registerTab').onclick=()=>setAuthMode('register');$('authSubmit').onclick=authSubmit;
-$('logoutBtn').onclick=()=>signOut(auth);$('profileBtn').onclick=openProfile;$('saveProfile').onclick=saveProfile;$('closeProfile').onclick=()=>{$('profilePanel').classList.add('hidden');showChatHome()};
-$('addContact').onclick=addContact;$('createRoom').onclick=createRoom;$('joinRoom').onclick=joinRoom;$('send').onclick=sendText;$('message').onkeydown=e=>{if(e.key==='Enter')sendText()};
-$('backBtn').onclick=()=>{$('mainArea').classList.remove('chatOpen');stopChat()};$('adminBtn').onclick=openAdmin;$('modalClose').onclick=closeModal;$('sideSearch').oninput=()=>renderContacts($('sideSearch').value);
-$('contactsTab').onclick=refreshUsers;$('roomsTab').onclick=()=>modal('الغرف','<p>أدخل كود الغرفة في خانة كود الغرفة ثم اضغط دخول. أنشئ غرفة جديدة لمشاركة كودها مع أصدقائك.</p>');$('storiesTab').onclick=loadStories;
-$('attachBtn').onclick=()=>$('mediaFile').click();$('mediaFile').onchange=e=>{sendMedia(e.target.files[0]);e.target.value=''};$('emojiBtn').onclick=()=>{$('message').value+=' 😊';$('message').focus()};
-$('searchMessages').onclick=searchMsgs;$('themeBtn').onclick=()=>{document.body.classList.toggle('dark');$('themeBtn').textContent=document.body.classList.contains('dark')?'الوضع النهاري':'الوضع الليلي'};
-const storyInput=document.createElement('input');storyInput.type='file';storyInput.accept='image/*,video/*';storyInput.id='storyFile';storyInput.className='hidden';document.body.append(storyInput);storyInput.onchange=e=>{sendMedia(e.target.files[0],true);e.target.value=''};
+function addMessage(data,id){
+ let node=document.createElement('div');node.className='msg '+(data.uid===user.uid?'mine':'other');
+ if(data.type==='image'){
+  let im=document.createElement('img');im.src=data.url;im.alt='صورة';im.onclick=()=>window.open(data.url,'_blank');node.append(im);
+ }else if(data.type==='video'){
+  let v=document.createElement('video');v.src=data.url;v.controls=true;node.append(v);
+ }
+ if(data.text){let t=document.createElement('div');t.textContent=data.text;node.append(t)}
+ let meta=document.createElement('div');meta.className='meta';
+ meta.textContent=(data.name||'مستخدم')+' · '+(data.createdAt?new Date(data.createdAt).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}):'الآن');
+ node.append(meta);
+ let tools=document.createElement('div');tools.className='msgTools';
+ if(data.uid===user.uid||user.uid===ADMIN_UID){
+  let del=document.createElement('button');del.textContent='حذف';
+  del.onclick=async()=>{if(confirm('حذف الرسالة؟'))await remove(ref(db,'rooms/'+activeRoom+'/messages/'+id))};
+  tools.append(del);
+ }
+ if(tools.childNodes.length)node.append(tools);
+ $('messages').append(node);$('messages').scrollTop=$('messages').scrollHeight;
+}
+async function openRoom(code,type='room',peer=''){
+ stopChat();activeRoom=clean(code);activeType=type;activePeer=peer;
+ $('messages').replaceChildren();
+ $('chatTitle').textContent=type==='dm'?(allUsers[peer]?.displayName||'محادثة خاصة'):('غرفة '+activeRoom);
+ $('notice').textContent='أنت داخل '+(type==='dm'?'محادثة خاصة':'الغرفة '+activeRoom);
+ $('send').disabled=false;
+ $('mainArea').classList.add('chatOpen');$('backBtn').classList.remove('hidden');
+ let q=query(ref(db,'rooms/'+activeRoom+'/messages'),limitToLast(250));
+ stopMessages=onChildAdded(q,s=>addMessage(s.val()||{},s.key),e=>say('notice','خطأ في تحميل الرسائل: '+e.message,'error'));
+ if(user.uid!==ADMIN_UID){await set(ref(db,'rooms/'+activeRoom+'/members/'+user.uid),true).catch(()=>{})}
+}
+async function openDM(peer,p){
+ let code=roomFor(user.uid,peer);
+ await set(ref(db,'rooms/'+code+'/members/'+user.uid),true);
+ await set(ref(db,'rooms/'+code+'/members/'+peer),true);
+ await set(ref(db,'rooms/'+code+'/type'),'private');
+ await openRoom(code,'dm',peer);
+}
+async function createRoom(){
+ let code='CHAT-'+Math.random().toString(36).slice(2,8).toUpperCase();
+ await set(ref(db,'rooms/'+code+'/members/'+user.uid),true);
+ $('roomCode').value=code;await openRoom(code);
+ modal('تم إنشاء الغرفة','<p>كود الغرفة لمشاركته:</p><b>'+code+'</b><button id="copyRoom">نسخ الكود</button>');
+ $('copyRoom').onclick=()=>navigator.clipboard?.writeText(code);
+}
+async function joinRoom(){
+ let code=clean($('roomCode').value).toUpperCase();
+ if(!code)return say('notice','اكتب كود الغرفة.');
+ await set(ref(db,'rooms/'+code+'/members/'+user.uid),true).catch(()=>{});
+ await openRoom(code);
+}
+async function sendText(){
+ let text=$('message').value.trim();if(!text||!activeRoom)return;
+ try{
+  await push(ref(db,'rooms/'+activeRoom+'/messages'),{text,uid:user.uid,name:profile.displayName||user.displayName||'مستخدم',createdAt:serverTimestamp(),type:'text'});
+  $('message').value='';
+ }catch(e){say('notice','فشل الإرسال: '+e.message,'error')}
+}
+async function sendMedia(file,story=false){
+ if(!file)return;
+ if(file.size>25*1024*1024)return say('notice','الحد الأقصى للملف 25 ميجابايت.','error');
+ try{
+  let kind=file.type.startsWith('video/')?'video':'image';
+  if(!['image','video'].includes(kind))throw Error('اختر صورة أو فيديو');
+  let path=(story?'stories/':'chatMedia/'+activeRoom+'/')+user.uid+'/'+Date.now()+'_'+file.name;
+  let r=storageRef(storage,path);say('notice','جارٍ رفع الملف...');
+  await uploadBytes(r,file);let url=await getDownloadURL(r);
+  if(story){
+   await push(ref(db,'stories/'+user.uid),{uid:user.uid,name:profile.displayName||'مستخدم',url,type:kind,createdAt:Date.now(),expiresAt:Date.now()+86400000});
+   say('notice','تم نشر الحالة لمدة 24 ساعة.');await loadStories();
+  }else{
+   await push(ref(db,'rooms/'+activeRoom+'/messages'),{uid:user.uid,name:profile.displayName||'مستخدم',url,type:kind,createdAt:serverTimestamp()});
+   say('notice','تم إرسال الملف.');
+  }
+ }catch(e){say('notice','تعذر رفع الملف: '+e.message+' — تأكد من تفعيل Firebase Storage وقواعده.','error')}
+}
+async function loadStories(){
+ let box=$('storyStrip');box.replaceChildren();
+ let s=await get(ref(db,'stories'));let stories=s.val()||{};
+ for(let [uid,entries] of Object.entries(stories)){
+  let latest=Object.entries(entries).filter(([k,v])=>v.expiresAt>Date.now()).sort((a,b)=>b[1].createdAt-a[1].createdAt)[0];
+  if(!latest)continue;
+  let v=latest[1],el=document.createElement('div');el.className='story';
+  let im=document.createElement('img');im.src=v.url;
+  let tx=document.createElement('div');tx.textContent=v.name||'حالة';
+  el.append(im,tx);
+  el.onclick=()=>modal('حالة '+(v.name||''),v.type==='video'?'<video controls autoplay src="'+v.url+'" style="width:100%"></video>':'<img src="'+v.url+'" style="width:100%;border-radius:12px">');
+  box.append(el);
+ }
+ let add=document.createElement('button');add.textContent='+ حالتي';add.onclick=()=>$('storyFile').click();box.prepend(add);
+}
+async function openAdmin(){
+ if(user?.uid!==ADMIN_UID)return say('notice','غير مصرح لك.','error');
+ adminDashboard();
+}
+async function adminDashboard(){
+ closeModal();modal('لوحة إدارة Mokalo','<div id="adminList">جارٍ تحميل كل الغرف...</div>');
+ try{
+  let s=await get(ref(db,'rooms')),rooms=s.val()||{},box=$('adminList');box.replaceChildren();
+  for(let [rid,rd] of Object.entries(rooms)){
+   let title=document.createElement('h3');title.textContent='الغرفة: '+rid;box.append(title);
+   for(let [mid,m] of Object.entries(rd.messages||{})){
+    let item=document.createElement('div');item.className='item';
+    let txt=document.createElement('span');txt.textContent=(m.name||'مستخدم')+' : '+(m.text||'['+(m.type||'ملف')+']');
+    let del=document.createElement('button');del.className='red';del.textContent='حذف';
+    del.onclick=async()=>{if(confirm('حذف الرسالة نهائياً؟')){await remove(ref(db,'rooms/'+rid+'/messages/'+mid));item.remove()}};
+    item.append(txt,del);box.append(item);
+   }
+  }
+ }catch(e){$('adminList').textContent='تعذر التحميل: '+e.message}
+}
+async function searchMsgs(){
+ if(!activeRoom)return;
+ let term=prompt('اكتب كلمة البحث داخل المحادثة');if(!term)return;
+ let s=await get(ref(db,'rooms/'+activeRoom+'/messages'));
+ let found=Object.values(s.val()||{}).filter(m=>(m.text||'').includes(term));
+ modal('نتائج البحث',found.length?found.map(m=>'<div class="item">'+String(m.text||'[ملف]').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))+'</div>').join(''):'لا توجد نتائج');
+}
+
+onAuthStateChanged(auth,async u=>{
+ user=u;
+ if(!u){
+  $('authPanel').classList.remove('hidden');$('side').classList.add('hidden');
+  $('composer').classList.add('hidden');$('logoutBtn').classList.add('hidden');
+  $('status').textContent='غير مسجل الدخول';return;
+ }
+ showChatHome();$('status').textContent='متصل · '+(u.email||'حساب Mokalo');
+ try{
+  await loadProfile();await refreshUsers();await loadStories();
+  $('composer').classList.remove('hidden');
+ }catch(e){say('notice','تعذر تحميل بيانات الحساب: '+e.message,'error')}
+});
+
+$('loginTab').onclick=()=>setAuthMode('login');
+$('registerTab').onclick=()=>setAuthMode('register');
+$('authSubmit').onclick=authSubmit;
+$('logoutBtn').onclick=()=>signOut(auth);
+$('profileBtn').onclick=openProfile;
+$('saveProfile').onclick=saveProfile;
+$('closeProfile').onclick=()=>{$('profilePanel').classList.add('hidden');showChatHome()};
+$('addContact').onclick=addContact;
+$('createRoom').onclick=createRoom;
+$('joinRoom').onclick=joinRoom;
+$('send').onclick=sendText;
+$('message').onkeydown=e=>{if(e.key==='Enter')sendText()};
+$('backBtn').onclick=()=>{$('mainArea').classList.remove('chatOpen');stopChat()};
+$('adminBtn').onclick=openAdmin;
+$('modalClose').onclick=closeModal;
+$('sideSearch').oninput=()=>renderContacts($('sideSearch').value);
+$('contactsTab').onclick=refreshUsers;
+$('roomsTab').onclick=()=>modal('الغرف','<p>أدخل كود الغرفة في خانة كود الغرفة ثم اضغط دخول. أنشئ غرفة جديدة لمشاركة كودها مع أصدقائك.</p>');
+$('storiesTab').onclick=loadStories;
+$('attachBtn').onclick=()=>$('mediaFile').click();
+$('mediaFile').onchange=e=>{sendMedia(e.target.files[0]);e.target.value=''};
+$('emojiBtn').onclick=()=>{$('message').value+=' 😊';$('message').focus()};
+$('searchMessages').onclick=searchMsgs;
+$('themeBtn').onclick=()=>{
+ document.body.classList.toggle('dark');
+ $('themeBtn').textContent=document.body.classList.contains('dark')?'الوضع النهاري':'الوضع الليلي';
+};
+const storyInput=document.createElement('input');
+storyInput.type='file';storyInput.accept='image/*,video/*';storyInput.id='storyFile';storyInput.className='hidden';document.body.append(storyInput);
+storyInput.onchange=e=>{sendMedia(e.target.files[0],true);e.target.value=''};
 setAuthMode('login');
+if('serviceWorker' in navigator){
+ window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js').catch(err=>console.warn('SW registration failed',err)));
+}
 </script>
-</body></html>
+</body>
+</html>
